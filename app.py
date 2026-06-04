@@ -517,6 +517,29 @@ def parse_lost_date_range(lost_date_text, reference_year=None):
     return start_date, end_date
 
 
+def extract_explicit_year(lost_date_text):
+    """
+    사용자가 날짜 표현에 연도를 명시한 경우 연도만 추출하는 함수
+    예: '24년 5월 말' -> 2024
+        '2024년 5월 말' -> 2024
+        '5월 말' -> None
+    """
+
+    text = safe_text(lost_date_text)
+
+    year_match = re.search(r"(\d{2,4})\s*년", text)
+
+    if not year_match:
+        return None
+
+    year_value = int(year_match.group(1))
+
+    if year_value < 100:
+        return 2000 + year_value
+
+    return year_value
+
+
 def calculate_color_score(color, candidate_text):
     """
     색상 일치 여부를 점수화하는 함수
@@ -674,6 +697,8 @@ def calculate_candidate_score(row, lost_info):
 def score_candidates(df, lost_info):
     """
     전체 후보 DataFrame에 유사도 점수를 부여하는 함수
+
+    사용자가 연도를 명시한 경우에는 해당 연도의 후보만 남긴다.
     """
 
     if len(df) == 0:
@@ -681,12 +706,38 @@ def score_candidates(df, lost_info):
 
     scored_df = df.copy()
 
-    scores = scored_df.apply(lambda row: calculate_candidate_score(row, lost_info), axis=1)
+    # 사용자가 명시한 연도 확인
+    lost_date = safe_text(lost_info.get("lost_date", ""))
+    requested_year = extract_explicit_year(lost_date)
+
+    # 연도가 명시된 경우 해당 연도의 후보만 필터링
+    if requested_year is not None and "fdYmd" in scored_df.columns:
+        candidate_dates = pd.to_datetime(
+            scored_df["fdYmd"],
+            errors="coerce"
+        )
+
+        scored_df = scored_df[
+            candidate_dates.dt.year == requested_year
+        ].copy()
+
+        # 해당 연도의 후보가 없으면 빈 DataFrame 반환
+        if len(scored_df) == 0:
+            return scored_df.reset_index(drop=True)
+
+    # 각 후보에 대해 점수와 이유 계산
+    scores = scored_df.apply(
+        lambda row: calculate_candidate_score(row, lost_info),
+        axis=1
+    )
 
     scored_df["match_score"] = scores.apply(lambda x: x[0])
     scored_df["match_reason"] = scores.apply(lambda x: x[1])
 
-    scored_df = scored_df.sort_values(by="match_score", ascending=False).reset_index(drop=True)
+    scored_df = scored_df.sort_values(
+        by="match_score",
+        ascending=False
+    ).reset_index(drop=True)
 
     return scored_df
 
@@ -993,7 +1044,10 @@ if search_button:
                     scored_df = score_candidates(api_df, lost_info)
 
                 if len(scored_df) == 0:
-                    st.warning("유사도 점수를 계산할 후보가 없습니다.")
+                    st.warning(
+                        "유사도 점수를 계산할 후보가 없습니다."
+                        "연도를 제외하거나 검색 조건을 더 간단하게 입력해보세요."
+                    )
 
                 else:
                     top_score = int(scored_df["match_score"].max())
