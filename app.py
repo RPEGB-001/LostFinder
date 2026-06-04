@@ -982,7 +982,7 @@ if search_button:
             with st.spinner("AI가 분실물 설명을 분석하는 중입니다..."):
                 lost_info = extract_lost_item_info(user_input)
 
-            with st.spinner("포털기관 습득물 데이터를 검색하는 중입니다. 잠시만 기다려주세요."):
+            with st.spinner("포털기관 습득물 데이터를 검색하는 중입니다.  \n" "약 1~2분이 소요될 수 있습니다. 잠시만 기다려주세요...", show_time=True):
                 api_df, tried_conditions = search_lost_items(lost_info)
 
             if len(api_df) == 0:
